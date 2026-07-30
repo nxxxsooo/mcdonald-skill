@@ -4,6 +4,10 @@ This repository is an unofficial, personal, non-commercial Agent Skill for using
 
 No logos, brand assets, tokens, user data, order data, addresses, phone numbers, or personal account information are bundled in this repository. See [NOTICE.md](NOTICE.md) and [LICENSE](LICENSE).
 
+## Public Scrub
+
+This source release was prepared for public distribution without secrets, internal hosts or IP addresses, password-manager references, local filesystem paths, or personal owner mappings. Do not add any of those materials to issues, examples, tests, snapshots, or documentation.
+
 ## What You Need
 
 - A supported Agent Skills host and `npx`.
@@ -123,6 +127,10 @@ python3 -m unittest discover -s tests -v
 本仓库是连接麦当劳中国官方 MCP 服务的非官方个人非商业 Agent Skill，不隶属于、未获授权于、未受赞助于，也未得到麦当劳或其关联方背书。MCP 服务是官方服务；本 Skill 不是官方产品。
 
 仓库不包含 logo、品牌素材、token、用户数据、订单数据、地址、手机号或个人账户信息。请阅读 [NOTICE.md](NOTICE.md) 和 [LICENSE](LICENSE)。
+
+### 公开前脱敏
+
+本次源码发布已清除秘密、内网主机或 IP、密码管理器引用、本地文件路径和个人所有者映射。请勿将这些内容加入 Issue、示例、测试、快照或文档。
 
 ### 前置条件
 
