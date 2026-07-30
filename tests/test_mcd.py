@@ -195,7 +195,7 @@ class McdCliTest(unittest.TestCase):
 
         # When
         with self.assertRaises(Exception) as raised:
-            mcd.find_tool(tools, "unknown-tool")
+            _ = mcd.find_tool(tools, "unknown-tool")
 
         # Then
         self.assertEqual(str(raised.exception), "unknown tool: unknown-tool")
