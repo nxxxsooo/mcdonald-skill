@@ -1,0 +1,401 @@
+#!/usr/bin/env python3
+"""Minimal standalone client for McDonald's China MCP."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+
+ENDPOINT = "https://mcp.mcd.cn"
+PROTOCOL_VERSION = "2025-06-18"
+EXPECTED_TOOL_COUNT = 24
+APPROVED_TOOLS = {
+    "auto-bind-coupons",
+    "available-coupons",
+    "calculate-price",
+    "campaign-calendar",
+    "create-order",
+    "delivery-create-address",
+    "delivery-query-addresses",
+    "delivery-query-stores",
+    "list-nutrition-foods",
+    "mall-create-order",
+    "mall-order-detail",
+    "mall-order-list",
+    "mall-points-products",
+    "mall-product-detail",
+    "now-time-info",
+    "order-list",
+    "query-meal-assistance",
+    "query-meal-detail",
+    "query-meals",
+    "query-my-account",
+    "query-my-coupons",
+    "query-nearby-stores",
+    "query-order",
+    "query-store-coupons",
+}
+WRITE_TOOLS = {
+    "create-order",
+    "mall-create-order",
+    "auto-bind-coupons",
+    "delivery-create-address",
+}
+SNAPSHOT_PATH = Path(__file__).resolve().parent.parent / "references" / "tools.json"
+
+
+class CliError(Exception):
+    def __init__(self, message: str, status: int = 2) -> None:
+        super().__init__(message)
+        self.status: int = status
+
+
+def fail(message: str, status: int = 2) -> None:
+    print(f"error: {message}", file=sys.stderr)
+    raise SystemExit(status)
+
+
+def token() -> str:
+    value = os.environ.get("MCD_MCP_TOKEN")
+    if not value:
+        raise CliError(
+            "MCD_MCP_TOKEN is not set.\n"
+            "1. Obtain a token from https://open.mcd.cn/mcp.\n"
+            "2. In the parent shell, read it without echo and export it:\n"
+            "   bash: read -r -s -p 'MCD MCP token: ' MCD_MCP_TOKEN; export MCD_MCP_TOKEN\n"
+            "   zsh:  read -r -s 'MCD_MCP_TOKEN?MCD MCP token: '; export MCD_MCP_TOKEN\n"
+            "3. Run mcd doctor, then keep using that shell. Run 'unset MCD_MCP_TOKEN' when finished.\n"
+            "Do not paste the token into chat, source files, shell history, or command arguments."
+        )
+    return value
+
+
+def decode_response(raw: bytes) -> dict[str, Any]:
+    text = raw.decode("utf-8", errors="replace").strip()
+    try:
+        response = json.loads(text)
+    except json.JSONDecodeError:
+        events: list[str] = []
+        current: list[str] = []
+        for line in text.splitlines():
+            if line.startswith("data:"):
+                current.append(line[5:].lstrip())
+            elif not line.strip() and current:
+                events.append("\n".join(current))
+                current = []
+        if current:
+            events.append("\n".join(current))
+        response = None
+        for event in reversed(events):
+            try:
+                response = json.loads(event)
+                break
+            except json.JSONDecodeError:
+                continue
+        if response is None:
+            raise CliError("MCP returned neither JSON nor JSON SSE data") from None
+    if not isinstance(response, dict):
+        raise CliError("MCP response is not a JSON object")
+    return response
+
+
+def rpc(method: str, params: dict[str, Any], request_id: int) -> dict[str, Any]:
+    body = json.dumps(
+        {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    request = Request(
+        ENDPOINT,
+        data=body,
+        headers={
+            "Authorization": f"Bearer {token()}",
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+        },
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=30) as response:
+            payload = decode_response(response.read())
+    except HTTPError as error:
+        raise CliError(f"HTTP {error.code} from MCP") from None
+    except URLError as error:
+        raise CliError(f"network error: {error.reason}") from None
+    if "error" in payload:
+        error = payload["error"]
+        if isinstance(error, dict):
+            raise CliError(f"MCP error {error.get('code', 'unknown')}: {error.get('message', 'unknown')}")
+        raise CliError("MCP returned an error")
+    result = payload.get("result")
+    if not isinstance(result, dict):
+        raise CliError("MCP response has no result object")
+    return result
+
+
+def initialize() -> dict[str, Any]:
+    return rpc(
+        "initialize",
+        {
+            "protocolVersion": PROTOCOL_VERSION,
+            "capabilities": {},
+            "clientInfo": {"name": "mcd-skill", "version": "1.0"},
+        },
+        1,
+    )
+
+
+def validate_toolset(value: Any, source: str) -> list[dict[str, Any]]:
+    if not isinstance(value, list) or not all(isinstance(tool, dict) for tool in value):
+        raise CliError(f"{source} returned an invalid tools array")
+    tools = value
+    names = [tool.get("name") for tool in tools]
+    if not all(isinstance(name, str) for name in names):
+        raise CliError(f"{source} contains a tool without a string name")
+    named_tools = [name for name in names if isinstance(name, str)]
+    if len(named_tools) != len(set(named_tools)):
+        raise CliError(f"{source} contains duplicate tool names")
+    actual_names = set(named_tools)
+    missing_names = sorted(APPROVED_TOOLS - actual_names)
+    unexpected_names = sorted(actual_names - APPROVED_TOOLS)
+    if missing_names or unexpected_names:
+        details: list[str] = []
+        if missing_names:
+            details.append(f"missing: {', '.join(missing_names)}")
+        if unexpected_names:
+            details.append(f"unexpected: {', '.join(unexpected_names)}")
+        raise CliError(f"{source} does not match the approved 24-tool set ({'; '.join(details)})")
+    if len(tools) != EXPECTED_TOOL_COUNT:
+        raise CliError(f"{source} tool count mismatch: expected {EXPECTED_TOOL_COUNT}, got {len(tools)}")
+    return tools
+
+
+def live_tools() -> list[dict[str, Any]]:
+    initialize()
+    result = rpc("tools/list", {}, 2)
+    return validate_toolset(result.get("tools"), "live tools/list")
+
+
+def snapshot() -> list[dict[str, Any]]:
+    try:
+        document = json.loads(SNAPSHOT_PATH.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise CliError(f"snapshot missing: {SNAPSHOT_PATH}") from None
+    except json.JSONDecodeError as error:
+        raise CliError(f"snapshot is invalid JSON: {error.msg}") from None
+    tools = document.get("tools") if isinstance(document, dict) else None
+    return validate_toolset(tools, "snapshot")
+
+
+def write_snapshot(tools: list[dict[str, Any]]) -> None:
+    tools = validate_toolset(tools, "live tools/list")
+    document = {
+        "source": {
+            "endpoint": ENDPOINT,
+            "method": "tools/list",
+            "retrievedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "protocolVersion": PROTOCOL_VERSION,
+            "toolCount": len(tools),
+        },
+        "tools": tools,
+    }
+    content = json.dumps(document, ensure_ascii=False, indent=2) + "\n"
+    temporary_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=SNAPSHOT_PATH.parent,
+            prefix=f".{SNAPSHOT_PATH.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as temporary:
+            temporary_path = Path(temporary.name)
+            temporary.write(content)
+            temporary.flush()
+            os.fsync(temporary.fileno())
+        os.replace(temporary_path, SNAPSHOT_PATH)
+        temporary_path = None
+    except OSError as error:
+        raise CliError(f"unable to atomically replace snapshot: {error}") from None
+    finally:
+        if temporary_path is not None:
+            try:
+                temporary_path.unlink()
+            except OSError:
+                pass
+
+
+def print_tools(tools: list[dict[str, Any]]) -> None:
+    for tool in tools:
+        name = tool.get("name", "<unnamed>")
+        description = str(tool.get("description", "")).splitlines()[0].strip()
+        print(f"{name}\t{description}")
+
+
+def find_tool(tools: list[dict[str, Any]], name: str) -> dict[str, Any]:
+    for tool in tools:
+        if tool.get("name") == name:
+            return tool
+    raise CliError(f"unknown tool: {name}")
+
+
+def ordered_contract(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return sorted(tools, key=lambda tool: str(tool.get("name", "")))
+
+
+def json_candidates(text: str) -> list[Any]:
+    decoder = json.JSONDecoder()
+    candidates: list[Any] = []
+    for index, character in enumerate(text):
+        if character not in "{[":
+            continue
+        try:
+            value, _ = decoder.raw_decode(text[index:])
+        except json.JSONDecodeError:
+            continue
+        candidates.append(value)
+    return candidates
+
+
+def extract_content(result: dict[str, Any]) -> Any:
+    structured = result.get("structuredContent")
+    if structured is not None:
+        return structured
+    content = result.get("content")
+    if not isinstance(content, list):
+        return result
+    candidates: list[Any] = []
+    for item in content:
+        if not isinstance(item, dict):
+            continue
+        if "json" in item:
+            candidates.append(item["json"])
+        text = item.get("text")
+        if isinstance(text, str):
+            candidates.extend(json_candidates(text))
+    if not candidates:
+        return {"content": content}
+
+    def rank(value: Any) -> int:
+        if isinstance(value, dict) and "success" in value:
+            return 0
+        if isinstance(value, dict) and {"data", "code", "message"}.intersection(value):
+            return 1
+        return 2
+
+    return min(candidates, key=rank)
+
+
+def is_business_failure(value: Any) -> bool:
+    return isinstance(value, dict) and value.get("success") is False
+
+
+def render_envelope(result: dict[str, Any]) -> str:
+    content = result.get("content")
+    if isinstance(content, list):
+        text = [item["text"] for item in content if isinstance(item, dict) and isinstance(item.get("text"), str)]
+        if text:
+            return "\n".join(text)
+    return json.dumps(result, ensure_ascii=False, indent=2)
+
+
+def command_doctor(_: argparse.Namespace) -> None:
+    print(f"python: {sys.version.split()[0]}")
+    if not os.environ.get("MCD_MCP_TOKEN"):
+        print("token: missing")
+        token()
+    init = initialize()
+    server_protocol = init.get("protocolVersion")
+    result = rpc("tools/list", {}, 2)
+    tools = validate_toolset(result.get("tools"), "live tools/list")
+    print("token: present")
+    print(f"protocol: {server_protocol}")
+    print(f"tools: {len(tools)} (expected {EXPECTED_TOOL_COUNT})")
+    if server_protocol != PROTOCOL_VERSION:
+        raise CliError(f"protocol mismatch: expected {PROTOCOL_VERSION}, got {server_protocol}")
+    if len(tools) != EXPECTED_TOOL_COUNT:
+        raise CliError(f"tool count mismatch: expected {EXPECTED_TOOL_COUNT}, got {len(tools)}")
+
+
+def command_tools(args: argparse.Namespace) -> None:
+    live: list[dict[str, Any]] = live_tools() if args.sync or args.live or args.check else []
+    if args.sync:
+        write_snapshot(live)
+        print(f"synced {len(live)} tools to {SNAPSHOT_PATH}")
+    if args.check:
+        saved = snapshot()
+        if ordered_contract(saved) != ordered_contract(live):
+            raise CliError("snapshot differs from live tools/list; run: mcd tools --sync", 1)
+        print(f"snapshot matches live ({len(live)} tools)")
+    print_tools(live if args.live else snapshot())
+
+
+def command_schema(args: argparse.Namespace) -> None:
+    tools = live_tools() if args.live else snapshot()
+    print(json.dumps(find_tool(tools, args.tool), ensure_ascii=False, indent=2))
+
+
+def command_call(args: argparse.Namespace) -> None:
+    find_tool(snapshot(), args.tool)
+    if args.confirm_write and args.tool not in WRITE_TOOLS:
+        raise CliError("--confirm-write is only accepted for guarded write tools")
+    if args.tool in WRITE_TOOLS and not args.confirm_write:
+        raise CliError(f"{args.tool} is a write operation; explicit user confirmation and --confirm-write are required")
+    try:
+        values = json.loads(args.arguments)
+    except json.JSONDecodeError as error:
+        raise CliError(f"JSON_ARGS is invalid JSON: {error.msg}") from None
+    if not isinstance(values, dict):
+        raise CliError("JSON_ARGS must be a JSON object")
+    result = rpc("tools/call", {"name": args.tool, "arguments": values}, 3)
+    payload = extract_content(result)
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print(render_envelope(result))
+    if result.get("isError") is True or is_business_failure(payload):
+        raise SystemExit(1)
+
+
+def parser() -> argparse.ArgumentParser:
+    root = argparse.ArgumentParser(prog="mcd", description="Standalone McDonald's China MCP client")
+    commands = root.add_subparsers(dest="command", required=True)
+    commands.add_parser("doctor", help="verify token presence, protocol, and live tool count").set_defaults(handler=command_doctor)
+    tools = commands.add_parser("tools", help="list the saved or live tool contract")
+    tools.add_argument("--live", action="store_true", help="list tools from the live endpoint")
+    tools.add_argument("--check", action="store_true", help="compare the saved snapshot with live tools/list")
+    tools.add_argument("--sync", action="store_true", help="replace the snapshot with the live 24-tool contract")
+    tools.set_defaults(handler=command_tools)
+    schema = commands.add_parser("schema", help="print one exact tool contract")
+    schema.add_argument("tool")
+    schema.add_argument("--live", action="store_true", help="use live tools/list instead of the snapshot")
+    schema.set_defaults(handler=command_schema)
+    call = commands.add_parser("call", help="call a tool; writes require explicit confirmation")
+    call.add_argument("tool")
+    call.add_argument("arguments", nargs="?", default="{}", metavar="JSON_ARGS")
+    call.add_argument("--json", action="store_true", help="extract structured JSON from the Markdown envelope")
+    call.add_argument("--confirm-write", action="store_true", help="permit a confirmed write tool invocation")
+    call.set_defaults(handler=command_call)
+    return root
+
+
+def main() -> None:
+    args = parser().parse_args()
+    try:
+        args.handler(args)
+    except CliError as error:
+        fail(str(error), error.status)
+
+
+if __name__ == "__main__":
+    main()
