@@ -1,196 +1,137 @@
-# McDonald's China MCP Skill
+<p align="right">
+  <a href="./README.en.md"><img src="https://img.shields.io/badge/README-English-111418?style=flat-square" alt="Read in English"></a>
+</p>
 
-This repository is an unofficial, personal, non-commercial Agent Skill for using the official McDonald's China MCP service. It is not affiliated with, sponsored by, authorized by, or endorsed by McDonald's or its affiliates. The MCP service is official; this Skill is not.
+<p align="center">
+  <img src="./assets/release/mcdonald-skill-social-preview.png" alt="mcdonald-skill——按需连接门店、菜单、优惠券、积分与订单工作流" width="100%">
+</p>
 
-No logos, brand assets, tokens, user data, order data, addresses, phone numbers, or personal account information are bundled in this repository. See [NOTICE.md](NOTICE.md) and [LICENSE](LICENSE).
+<h1 align="center">mcdonald-skill</h1>
 
-## Public Scrub
+<p align="center"><strong>麦当劳中国 MCP，加上可执行的工作流与安全护栏。</strong></p>
 
-This source release was prepared for public distribution without secrets, internal hosts or IP addresses, password-manager references, local filesystem paths, or personal owner mappings. Do not add any of those materials to issues, examples, tests, snapshots, or documentation.
+<p align="center">
+  一个能查门店与餐品、使用优惠券与积分，<br>
+  并完成到店自取、麦乐送、得来速、企业团餐及麦麦商城流程的 Agent Skill。
+</p>
 
-## What You Need
+<p align="center">
+  <a href="#快速开始"><img src="https://img.shields.io/badge/skills.sh-nxxxsooo%2Fmcdonald--skill-111418" alt="通过 skills.sh 安装"></a>
+  <a href="https://github.com/nxxxsooo/mcdonald-skill/releases/latest"><img src="https://img.shields.io/github/v/release/nxxxsooo/mcdonald-skill?color=ff5c4d" alt="最新版本"></a>
+  <a href="https://github.com/nxxxsooo/mcdonald-skill/actions/workflows/validate.yml"><img src="https://github.com/nxxxsooo/mcdonald-skill/actions/workflows/validate.yml/badge.svg" alt="验证状态"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-personal_non--commercial-111418" alt="个人非商业许可证"></a>
+</p>
 
-- A supported Agent Skills host and `npx`.
-- Python 3.11 or later for the CLI fallback.
-- A McDonald's China MCP token obtained from the official console, only when you need live MCP access.
+> [!IMPORTANT]
+> 这是非官方的个人非商业集成，不隶属于、未获授权于、未受赞助于，也未得到麦当劳或其关联方背书。[麦当劳中国 MCP 服务](https://mcp.mcd.cn)是官方服务；本 Skill 不是官方产品。
 
-The `skills` command below is an npm-hosted installer. The Skill source is this GitHub repository.
+## 为什么做它
 
-## Install and Update
+我做这个项目，不是为了重做官方 MCP，而是希望 Agent 能以更轻、更灵活的方式使用它。
 
-First install:
+- **让上下文用在真正需要的地方。** 有些宿主会在启用 MCP 时预先注册全部工具描述与 schema。对这个服务来说，即使只查一次菜单或营养信息，也可能让 24 个工具的完整表面进入工作上下文。具体开销取决于宿主和缓存策略，但未使用的 schema 仍会与对话和任务材料争夺上下文。
+- **按需加载，灵活执行。** Agent Skills 采用渐进式披露：常驻的只有精简元数据，触发后才加载操作指令，详细工作流与准确 schema 只在需要时读取。宿主已加载 `mcd-mcp` 时直接使用官方工具；没有加载时，则切换到随附 CLI。
+- **方便加入个人偏好。** 可以通过本地 Skill overlay 或项目指令增加默认渠道、结果排序、饮食偏好和确认节奏，不必修改官方服务，也无需把个人专属数据发布到这个仓库。
 
-```bash
-npx skills@latest add nxxxsooo/mcdonald-skill
-```
+官方 MCP 仍然负责实时数据与真实账户操作。**mcdonald-skill 提供的是它周围的操作层：**让标识贯穿多步流程，正确展示金额，使优惠券匹配当前订单，对写操作要求明确确认，并让执行路径可以替换。
 
-Update an existing global installation:
-
-```bash
-npx skills@latest update mcdonald -g -y
-```
-
-Installed copies do not update automatically when this repository changes. Run the update command deliberately.
-
-## Token Onboarding
-
-1. Open the official console at https://open.mcd.cn/mcp, sign in, activate the MCP service, accept its applicable terms, and obtain a token.
-2. Keep the token in the current process environment only. Do not paste it into a prompt, command argument, shell history, source file, `.env` file, issue, or chat.
-3. Use a silent shell read or password-manager environment injection. Never record the token in this repository.
-
-```bash
-# bash
-read -r -s -p "MCD MCP token: " MCD_MCP_TOKEN; printf '\n'; export MCD_MCP_TOKEN
-
-# zsh
-read -r -s "MCD_MCP_TOKEN?MCD MCP token: "; printf '\n'; export MCD_MCP_TOKEN
-```
-
-After all work is complete, clear the short-lived value:
-
-```bash
-unset MCD_MCP_TOKEN
-```
-
-Full onboarding and troubleshooting guidance is in [references/onboarding.md](references/onboarding.md) and [references/troubleshooting.md](references/troubleshooting.md).
-
-## Use the MCP or CLI Fallback
-
-Prefer the `mcd-mcp` tools when your Agent host has loaded them. If the MCP is disabled, unavailable, or has not inherited the environment, use the bundled CLI.
-
-The optional `mcd` command is only a convenience symlink. It is not required. From the installed Skill directory, where `SKILL.md` is present, use the Skill-relative fallback:
-
-```bash
-./scripts/mcd tools
-./scripts/mcd schema query-meals
-./scripts/mcd call now-time-info --json
-```
-
-To create an optional user-local command while you are in that same Skill directory:
-
-```bash
-mkdir -p "$HOME/.local/bin"
-ln -sf "$PWD/scripts/mcd" "$HOME/.local/bin/mcd"
-mcd tools
-```
-
-Ensure `$HOME/.local/bin` is on your `PATH` before relying on the optional symlink. Without it, continue to use `./scripts/mcd` or the full path to `scripts/mcd`.
-
-## Safe Examples
-
-The following commands are read-only. `tools` and `schema` use the checked-in contract snapshot and do not require a token or network access. The time call requires a token and contacts the official service, but it does not change account state.
-
-```bash
-./scripts/mcd tools
-./scripts/mcd schema now-time-info
-./scripts/mcd call now-time-info --json
-```
-
-Run `./scripts/mcd doctor` only after safely injecting `MCD_MCP_TOKEN`. It reports token presence, negotiated protocol, and tool count without printing the token.
-
-## Write Confirmation
-
-Four tools can change external state: `auto-bind-coupons`, `create-order`, `delivery-create-address`, and `mall-create-order`.
-
-Before any one of them, the agent must show the relevant effect and receive an explicit confirmation from the user. For food orders, it must first calculate the price and restate the store, items, quantities, coupons, and payable amount. The CLI rejects every guarded write before reading a token or making a network request unless `--confirm-write` is present. That flag records confirmation; it never substitutes for user confirmation.
-
-Never use `--confirm-write` for a read-only request, and never use it merely to test the Skill.
-
-## 24 Tool Capability Groups
-
-The 24 approved tool contracts are grouped below. Exact live descriptions and schemas are stored in [references/tools.json](references/tools.json); use `./scripts/mcd schema TOOL` when a field matters.
-
-| Group | Tools |
-| --- | --- |
-| Time, campaigns, nutrition | `now-time-info`, `campaign-calendar`, `list-nutrition-foods` |
-| Nearby and delivery locations | `query-nearby-stores`, `delivery-query-addresses`, `delivery-create-address`, `delivery-query-stores` |
-| Menu and pricing | `query-meals`, `query-meal-detail`, `calculate-price`, `query-meal-assistance` |
-| Coupons | `available-coupons`, `auto-bind-coupons`, `query-my-coupons`, `query-store-coupons` |
-| Points mall | `query-my-account`, `mall-points-products`, `mall-product-detail`, `mall-create-order`, `mall-order-list`, `mall-order-detail` |
-| Food orders | `create-order`, `order-list`, `query-order` |
-
-Read [references/workflows.md](references/workflows.md) before planning an order or redemption flow. The Service's own terms, account requirements, and operational rules always apply.
-
-## Validation
-
-The repository's tests are offline and deterministic. They never use a live token, invoke the MCP service, or make a write request.
-
-```bash
-python3 -m py_compile scripts/mcd tests/test_mcd.py
-python3 -m unittest discover -s tests -v
-```
-
-## 中文说明
-
-### 定位与边界
-
-本仓库是连接麦当劳中国官方 MCP 服务的非官方个人非商业 Agent Skill，不隶属于、未获授权于、未受赞助于，也未得到麦当劳或其关联方背书。MCP 服务是官方服务；本 Skill 不是官方产品。
-
-仓库不包含 logo、品牌素材、token、用户数据、订单数据、地址、手机号或个人账户信息。请阅读 [NOTICE.md](NOTICE.md) 和 [LICENSE](LICENSE)。
-
-### 公开前脱敏
-
-本次源码发布已清除秘密、内网主机或 IP、密码管理器引用、本地文件路径和个人所有者映射。请勿将这些内容加入 Issue、示例、测试、快照或文档。
-
-### 前置条件
+## 前置条件
 
 - 支持 Agent Skills 的宿主环境与 `npx`。
-- CLI 回退需要 Python 3.11 或更高版本。
-- 仅在访问实时 MCP 时，才需要通过官方控制台申请的麦当劳中国 MCP token。
+- 使用随附 CLI 回退时，需要 Python 3.11 或更高版本。
+- 访问实时服务时，需要从[官方 MCP 控制台](https://open.mcd.cn/mcp)获取 token。离线查看工具与 schema 不需要 token。
 
 下面的 `skills` 是 npm 提供的安装器；Skill 源码来自此 GitHub 仓库。
 
-### 安装与更新
+## 快速开始
 
-首次安装：
+1. 安装 Skill：
 
-```bash
-npx skills@latest add nxxxsooo/mcdonald-skill
-```
+   ```bash
+   npx skills@latest add nxxxsooo/mcdonald-skill
+   ```
 
-更新已有的全局安装：
+2. 从[官方 MCP 控制台](https://open.mcd.cn/mcp)获取 token，再以不回显、不落盘的方式注入当前 shell：
 
-```bash
-npx skills@latest update mcdonald -g -y
-```
+   ```bash
+   # zsh
+   read -r -s "MCD_MCP_TOKEN?MCD MCP token: "; printf '\n'; export MCD_MCP_TOKEN
 
-已安装副本不会随仓库变更自动更新，请主动执行更新命令。
+   # bash
+   read -r -s -p "MCD MCP token: " MCD_MCP_TOKEN; printf '\n'; export MCD_MCP_TOKEN
+   ```
 
-### Token 安全接入
+3. 直接用自然语言告诉 Agent：
 
-1. 打开官方控制台 https://open.mcd.cn/mcp，登录并开通 MCP 服务，接受适用条款后获取 token。
-2. token 只放入当前进程环境变量，不要粘贴到提示词、命令参数、shell 历史、源文件、`.env`、Issue 或聊天记录。
-3. 使用静默 shell 输入或密码管理器注入环境变量，不在仓库中记录 token。
+   > 使用 mcdonald skill 查找附近支持到店自取的门店，并展示汉堡菜单。不要下单。
 
-```bash
-# bash
-read -r -s -p "MCD MCP token: " MCD_MCP_TOKEN; printf '\n'; export MCD_MCP_TOKEN
+   > 使用 mcdonald skill 查询我的积分，以及可以兑换的餐品券。先不要兑换。
 
-# zsh
-read -r -s "MCD_MCP_TOKEN?MCD MCP token: "; printf '\n'; export MCD_MCP_TOKEN
-```
+> [!TIP]
+> 在 Claude Code、Codex 及其他兼容 Agent Skills 的宿主中，直接点名 `mcdonald` 是最可靠的触发方式。Agent 应立即完成只读调查，但在任何会改变账户状态的操作前暂停并请求确认。
 
-完成后清除短期环境变量：
+会话结束后，清除短期 token：
 
 ```bash
 unset MCD_MCP_TOKEN
 ```
 
-完整说明见 [references/onboarding.md](references/onboarding.md) 与 [references/troubleshooting.md](references/troubleshooting.md)。
+## 能做什么
 
-### MCP 与 CLI 回退
+| 目标 | 支持的工作流 |
+| --- | --- |
+| 发现 | 活动日历、营养信息、附近门店、配送门店、菜单、餐品详情与当前服务时间 |
+| 优惠 | 可领优惠、我的券、当前门店可用券、领券与积分余额 |
+| 餐品点单 | 到店自取、麦乐送、得来速和企业团餐，从选择位置到算价与创建订单 |
+| 麦麦商城 | 浏览商品、查看准确 SKU、兑换餐品券或实物商品，以及查询商城订单 |
+| 追踪订单 | 查询餐品订单列表与单笔订单状态 |
+| 接入排障 | token 检查、协议协商、schema 查看、实时契约比较，以及 401／429 指引 |
 
-优先使用宿主已加载的 `mcd-mcp` 工具。若 MCP 被禁用、不可用或未继承环境变量，请使用随 Skill 提供的 CLI。
+本 Skill 不支持其他外卖平台，也不支持中国大陆以外的麦当劳服务。
 
-全局 `mcd` 命令只是可选的便利软链接，不是前提。在安装后 Skill 目录中，也就是含有 `SKILL.md` 的目录，直接使用相对路径：
+## 工作方式
+
+```mermaid
+flowchart LR
+    A["你"] --> B["Agent 宿主"]
+    B --> C["mcdonald Skill"]
+    C --> D{"已加载 mcd-mcp？"}
+    D -->|"是"| E["远程 MCP 工具"]
+    D -->|"否"| F["随附 mcd CLI"]
+    E --> G["麦当劳中国官方 MCP 服务"]
+    F --> G
+    C --> H["工作流与写操作安全规则"]
+```
+
+宿主已加载工具时优先使用远程 MCP。随附 CLI 会直接访问同一个官方服务，并使用仓库内固定的工具契约快照完成离线工具发现与 schema 查看。
+
+## 安全模型
+
+大多数工具都是只读操作。以下四个工具会改变外部状态：
+
+- `auto-bind-coupons`：领取当前可领的优惠券。
+- `delivery-create-address`：写入个人配送地址。
+- `create-order`：创建真实餐品订单。
+- `mall-create-order`：创建真实麦麦商城订单或积分兑换。
+
+任何写操作之前，Agent 都必须说明影响并获得明确确认。创建餐品订单前，还必须先算价，再复述门店、餐品、数量、所用优惠券和应付金额。缺少 `--confirm-write` 时，CLI 会在读取 token 或发起网络请求之前拒绝受保护的写操作；这个参数只记录已经得到的确认，不能替代用户确认。
+
+仓库不包含 token、用户数据、订单数据、地址、手机号、支付数据或个人账户信息。不要把这些值放入提示词、源文件、`.env`、Issue 或日志。详见 [Token 接入](./references/onboarding.md)和[故障排查](./references/troubleshooting.md)。
+
+## CLI 回退
+
+在安装后的 Skill 目录中，也就是含有 `SKILL.md` 的目录，执行：
 
 ```bash
+./scripts/mcd doctor
 ./scripts/mcd tools
 ./scripts/mcd schema query-meals
 ./scripts/mcd call now-time-info --json
 ```
 
-若希望创建可选的用户级命令，可在同一 Skill 目录执行：
+`tools` 与 `schema` 使用仓库中的快照，不需要 token 或网络。`doctor` 与实时调用需要 `MCD_MCP_TOKEN`。CLI 只从环境变量读取 token，既不打印，也不保存。
+
+全局 `mcd` 命令只是便利软链接，不是使用前提：
 
 ```bash
 mkdir -p "$HOME/.local/bin"
@@ -198,33 +139,57 @@ ln -sf "$PWD/scripts/mcd" "$HOME/.local/bin/mcd"
 mcd tools
 ```
 
-请先确认 `$HOME/.local/bin` 在 `PATH` 中。没有软链接时，继续使用 `./scripts/mcd` 或 `scripts/mcd` 的完整路径即可。
+请确认 `$HOME/.local/bin` 已加入 `PATH`；否则继续使用 `./scripts/mcd`。
 
-### 安全示例与写入确认
+## 24 个批准工具
 
-以下命令均为只读。`tools` 与 `schema` 使用仓库中的契约快照，不需要 token 或网络；查询服务时间需要 token 并访问官方服务，但不会改变账户状态。
+| 分组 | 工具 |
+| --- | --- |
+| 时间、活动、营养 | `now-time-info`、`campaign-calendar`、`list-nutrition-foods` |
+| 附近门店与配送位置 | `query-nearby-stores`、`delivery-query-addresses`、`delivery-create-address`、`delivery-query-stores` |
+| 菜单与算价 | `query-meals`、`query-meal-detail`、`calculate-price`、`query-meal-assistance` |
+| 优惠券 | `available-coupons`、`auto-bind-coupons`、`query-my-coupons`、`query-store-coupons` |
+| 麦麦商城 | `query-my-account`、`mall-points-products`、`mall-product-detail`、`mall-create-order`、`mall-order-list`、`mall-order-detail` |
+| 餐品订单 | `create-order`、`order-list`、`query-order` |
+
+准确描述和 schema 保存在 [`references/tools.json`](./references/tools.json)。字段重要时，执行 `./scripts/mcd schema TOOL`；规划点餐或兑换前，请阅读[完整工作流](./references/workflows.md)。
+
+## 更新
+
+已安装副本不会自动跟随仓库提交或 GitHub Release。请主动更新全局安装：
 
 ```bash
-./scripts/mcd tools
-./scripts/mcd schema now-time-info
-./scripts/mcd call now-time-info --json
+npx skills@latest update mcdonald -g -y
 ```
 
-安全注入 `MCD_MCP_TOKEN` 后，可执行 `./scripts/mcd doctor`。它只报告 token 是否存在、协商协议和工具数量，不会输出 token。
+项目级安装请把 `-g` 换成 `-p`。这里的 `@latest` 指最新版 `skills` CLI；Skill 内容仍来自本仓库。
 
-`auto-bind-coupons`、`create-order`、`delivery-create-address` 与 `mall-create-order` 会改变外部状态。执行前必须向用户说明影响并获得明确确认。食品订单还必须先算价，并复述门店、餐品、数量、优惠券和应付金额。缺少 `--confirm-write` 时，CLI 会在读取 token 或联网前拒绝所有这四类写操作；该参数只记录确认，不能替代用户确认。
+## 仓库导览
 
-不要为只读请求使用 `--confirm-write`，也不要用写操作测试本 Skill。
+| 路径 | 用途 |
+| --- | --- |
+| [`SKILL.md`](./SKILL.md) | 面向 Agent 的工作流、路由与安全指令 |
+| [`references/workflows.md`](./references/workflows.md) | 完整查询、点餐与兑换流程 |
+| [`references/tools.md`](./references/tools.md) | 跨调用标识、金额单位、餐品特制与展示规则 |
+| [`references/tools.json`](./references/tools.json) | 固定的 24 工具契约快照 |
+| [`references/onboarding.md`](./references/onboarding.md) | Token 接入与 MCP 未加载时的操作方式 |
+| [`references/troubleshooting.md`](./references/troubleshooting.md) | 鉴权、协议、限流与业务错误诊断 |
+| [`scripts/mcd`](./scripts/mcd) | 独立 Python CLI 回退 |
+| [`evals/evals.json`](./evals/evals.json) | 代表性的 Agent Skill 评估场景 |
 
-### 24 个工具能力分组
+## 离线验证
 
-24 个批准工具的分组与英文部分一致。实时描述和 schema 以 [references/tools.json](references/tools.json) 为准；字段有疑问时执行 `./scripts/mcd schema TOOL`。规划点餐或积分兑换前，请阅读 [references/workflows.md](references/workflows.md)。官方服务条款、账户要求与运营规则始终优先适用。
-
-### 离线验证
-
-仓库测试完全离线且可重复，不会读取真实 token、调用 MCP 服务或发起写操作：
+仓库测试完全离线且可重复，不会读取实时 token、调用 MCP 服务或执行写操作：
 
 ```bash
 python3 -m py_compile scripts/mcd tests/test_mcd.py
 python3 -m unittest discover -s tests -v
 ```
+
+GitHub Actions 会在每次 push 和 pull request 时执行相同检查。
+
+## 范围与许可证
+
+公开源码已清除秘密、内网主机与 IP、密码管理器引用、本地文件路径和个人所有者映射。请勿把这些内容加入 Issue、示例、测试、快照或文档。
+
+本仓库采用 [McDonald's China MCP Skill Personal Non-Commercial License](./LICENSE)。麦当劳的名称、商标与 logo 归其各自权利人所有；本仓库不授予任何商标权。完整归属与非关联声明见 [NOTICE.md](./NOTICE.md)。
