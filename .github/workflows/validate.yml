@@ -1,0 +1,46 @@
+name: Validate Skill
+
+on:
+  pull_request:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Compile Python sources
+        run: python -m py_compile scripts/mcd tests/test_mcd.py
+
+      - name: Run offline unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Check frontmatter and tool snapshot structure
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          skill_lines = Path("SKILL.md").read_text(encoding="utf-8").splitlines()
+          assert skill_lines[0] == "---"
+          assert skill_lines[1] == "name: mcdonald"
+          assert skill_lines[2].startswith("description: ")
+          assert skill_lines[3] == "---"
+
+          snapshot = json.loads(Path("references/tools.json").read_text(encoding="utf-8"))
+          tools = snapshot["tools"]
+          names = [tool["name"] for tool in tools]
+          assert snapshot["source"]["toolCount"] == 24
+          assert len(names) == 24
+          assert len(set(names)) == 24
+          PY
